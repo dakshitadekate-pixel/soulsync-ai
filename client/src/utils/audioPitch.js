@@ -2,7 +2,7 @@
  * Pitch-shifts an MP3/audio ArrayBuffer down to a natural male voice
  * and encodes it as a 16-bit PCM WAV ArrayBuffer for TalkingAvatar.speak().
  */
-export async function pitchShiftToMaleWav(arrayBuffer, rate = 0.82) {
+export async function pitchShiftToMaleWav(arrayBuffer, rate = 0.90) {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   const ctx = new AudioCtx();
   const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
