@@ -415,7 +415,7 @@ export default function OralExaminer({ onBack, setActiveTab }) {
       let audioBuffer = await res.arrayBuffer();
       if (gender === 'male' && res.headers.get('content-type')?.includes('mpeg')) {
         try {
-          audioBuffer = await pitchShiftToMaleWav(audioBuffer, 0.90);
+          audioBuffer = await pitchShiftToMaleWav(audioBuffer, 0.96);
         } catch (pitchErr) {
           console.warn('Male pitch-shift skipped:', pitchErr.message);
         }
