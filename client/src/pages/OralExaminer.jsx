@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { pitchShiftToMaleWav } from '../utils/audioPitch';
 import {
   Upload,
   FileText,
@@ -411,7 +412,14 @@ export default function OralExaminer({ onBack, setActiveTab }) {
     try {
       const res = await fetch(ttsUrl);
       if (!res.ok) throw new Error(`TTS server HTTP ${res.status}`);
-      const audioBuffer = await res.arrayBuffer();
+      let audioBuffer = await res.arrayBuffer();
+      if (gender === 'male' && res.headers.get('content-type')?.includes('mpeg')) {
+        try {
+          audioBuffer = await pitchShiftToMaleWav(audioBuffer, 0.82);
+        } catch (pitchErr) {
+          console.warn('Male pitch-shift skipped:', pitchErr.message);
+        }
+      }
       if (!isInCallRef.current) return;
 
       if (avatarRef.current) {

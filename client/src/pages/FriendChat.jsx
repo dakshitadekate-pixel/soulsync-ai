@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { pitchShiftToMaleWav } from '../utils/audioPitch';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:5000';
 import {
@@ -383,7 +384,14 @@ export default function FriendChat({ onBack }) {
       // 1. Fetch real neural audio bytes directly from backend
       const res = await fetch(audioUrl);
       if (!res.ok) throw new Error(`TTS server HTTP ${res.status}`);
-      const audioBuffer = await res.arrayBuffer();
+      let audioBuffer = await res.arrayBuffer();
+      if (gender === 'male' && res.headers.get('content-type')?.includes('mpeg')) {
+        try {
+          audioBuffer = await pitchShiftToMaleWav(audioBuffer, 0.82);
+        } catch (pitchErr) {
+          console.warn('Male pitch-shift skipped:', pitchErr.message);
+        }
+      }
 
       // 2. Ensure avatar instance is ready and speak with neural Oculus viseme lip sync
       if (avatarRef.current) {
