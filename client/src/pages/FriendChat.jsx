@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:5000';
 import {
   Mic,
   MicOff,
@@ -375,7 +377,7 @@ export default function FriendChat({ onBack }) {
     const langObj = LANGUAGES.find((l) => l.id === langId) || LANGUAGES[0];
     const ttsCode = langObj.ttsLang;
     // Speak COMPLETE sentences with zero length slice truncation!
-    const audioUrl = `http://localhost:5000/api/tts?text=${encodeURIComponent(clean)}&lang=${ttsCode}&gender=${gender}`;
+    const audioUrl = `${API_BASE}/api/tts?text=${encodeURIComponent(clean)}&lang=${ttsCode}&gender=${gender}`;
 
     try {
       // 1. Fetch real neural audio bytes directly from backend
@@ -713,7 +715,7 @@ export default function FriendChat({ onBack }) {
         const activeGender = avatarGenderRef.current;
         const activeName = avatarNameRef.current;
 
-        const res = await fetch('http://localhost:5000/api/chat', {
+        const res = await fetch(`${API_BASE}/api/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
