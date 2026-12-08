@@ -387,7 +387,7 @@ export default function FriendChat({ onBack }) {
       let audioBuffer = await res.arrayBuffer();
       if (gender === 'male' && res.headers.get('content-type')?.includes('mpeg')) {
         try {
-          audioBuffer = await pitchShiftToMaleWav(audioBuffer, 0.96);
+          audioBuffer = await pitchShiftToMaleWav(audioBuffer, 0.85);
         } catch (pitchErr) {
           console.warn('Male pitch-shift skipped:', pitchErr.message);
         }

@@ -25,7 +25,7 @@ import {
 import { TalkingAvatarView } from '@interviewflowai/talking-avatar/react';
 import { logPracticeSession } from '../utils/growthTracker';
 
-const API_BASE = 'http://localhost:5000';
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:5000';
 
 // Safe JSON reader: prevents crashes like "Unexpected end of JSON input" if server is offline or returns empty body
 async function safeParseJson(res) {
@@ -415,7 +415,7 @@ export default function OralExaminer({ onBack, setActiveTab }) {
       let audioBuffer = await res.arrayBuffer();
       if (gender === 'male' && res.headers.get('content-type')?.includes('mpeg')) {
         try {
-          audioBuffer = await pitchShiftToMaleWav(audioBuffer, 0.96);
+          audioBuffer = await pitchShiftToMaleWav(audioBuffer, 0.85);
         } catch (pitchErr) {
           console.warn('Male pitch-shift skipped:', pitchErr.message);
         }
