@@ -151,8 +151,8 @@ app.get('/api/tts', async (req, res) => {
 
     const ttsLang = lang === 'hi' ? 'hi' : (lang === 'mr' ? 'mr' : 'en');
 
-    // Male voice: Crisp offline Windows Microsoft David Desktop WAV (with EdgeTTS/googleTTS fallback)
-    if (gender === 'male' && ttsLang === 'en') {
+    // Male voice: Crisp offline Windows Microsoft David Desktop WAV (Windows only; Linux/Render uses Google TTS)
+    if (gender === 'male' && ttsLang === 'en' && process.platform === 'win32') {
       try {
         const wavBuffer = await synthesizeWindowsMaleWav(cleanText);
         if (wavBuffer && wavBuffer.length > 44) {
