@@ -138,18 +138,49 @@ app.get('/api/health', (req, res) => {
 // Indian-accent neural voices per 3D character (Microsoft Edge Read Aloud via msedge-tts).
 // Each character gets a DISTINCT voice so Maya != Ananya and Alex != Rohan:
 //   Maya   -> Neerja Expressive (young, warm, lively Indian female)
-//   Ananya -> Swara             (calm, mature Indian female mentor)
+//   Ananya -> Neerja            (calm, mature Indian female mentor, slower/deeper than Maya)
 //   Alex   -> Prabhat           (friendly young Indian male)
-//   Rohan  -> Madhur            (deeper, serious Indian male examiner)
+//   Rohan  -> Prabhat tuned     (deeper, slower, serious Indian male examiner, distinct from Alex)
 //   Kabir  -> Prabhat tuned brighter/faster (distinct from Alex in group calls)
 // Hindi/Marathi modes use matching Indian-language voices for the same characters.
 const CHARACTER_VOICES = {
   maya:   { en: 'en-IN-NeerjaExpressiveNeural', hi: 'hi-IN-SwaraNeural',  mr: 'mr-IN-AarohiNeural',  prosody: { rate: 1.03 } },
-  ananya: { en: 'hi-IN-SwaraNeural',            hi: 'hi-IN-SwaraNeural',  mr: 'mr-IN-AarohiNeural',  prosody: { rate: 0.97, pitch: '-5%' } },
+  ananya: { en: 'en-IN-NeerjaNeural',           hi: 'hi-IN-SwaraNeural',  mr: 'mr-IN-AarohiNeural',  prosody: { rate: 0.95, pitch: '-8%' } },
   alex:   { en: 'en-IN-PrabhatNeural',          hi: 'hi-IN-MadhurNeural', mr: 'mr-IN-ManoharNeural', prosody: { rate: 1.02 } },
-  rohan:  { en: 'hi-IN-MadhurNeural',           hi: 'hi-IN-MadhurNeural', mr: 'mr-IN-ManoharNeural', prosody: { rate: 0.96, pitch: '-5%' } },
+  rohan:  { en: 'en-IN-PrabhatNeural',          hi: 'hi-IN-MadhurNeural', mr: 'mr-IN-ManoharNeural', prosody: { rate: 0.94, pitch: '-12%' } },
   kabir:  { en: 'en-IN-PrabhatNeural',          hi: 'hi-IN-MadhurNeural', mr: 'mr-IN-ManoharNeural', prosody: { rate: 1.08, pitch: '+8%' } },
 };
+
+// Pronunciation dictionary for English mode: technical words, product names and
+// personal names that Indian-English voices tend to mispronounce. Only the
+// spoken audio uses these spellings; the text shown on screen is unchanged.
+// Add more entries here as needed: [word, how it should sound].
+const PRONUNCIATIONS = [
+  ['Supabase', 'Soo-pa-base'],
+  ['Reincrew', 'Rain-crew'],
+  ['SoulSync', 'Soul Sync'],
+  ['Vercel', 'Ver-sel'],
+  ['GitHub', 'Git-hub'],
+  ['JavaScript', 'Java-script'],
+  ['TypeScript', 'Type-script'],
+  ['PostgreSQL', 'Postgres Q L'],
+  ['API', 'A P I'],
+  ['UI', 'U I'],
+  ['UX', 'U X'],
+  ['SQL', 'S Q L'],
+  ['HTML', 'H T M L'],
+  ['CSS', 'C S S'],
+  ['Harsh', 'Hursh'],
+  ['Dakshita', 'Dak-shee-taa'],
+];
+
+function applyPronunciations(text) {
+  let spoken = text;
+  for (const [word, soundsLike] of PRONUNCIATIONS) {
+    spoken = spoken.replace(new RegExp(`\\b${word}\\b`, 'gi'), soundsLike);
+  }
+  return spoken;
+}
 
 // Small in-memory cache so repeated greetings/phrases are instant and we make
 // fewer requests to the (unofficial) Edge voice service during long calls.
@@ -217,12 +248,13 @@ app.get('/api/tts', async (req, res) => {
     };
 
     // 1) Primary: distinct Indian-accent neural voice for this character.
-    const cacheKey = `${voiceName}|${cleanText}`;
+    const spokenText = ttsLang === 'en' ? applyPronunciations(cleanText) : cleanText;
+    const cacheKey = `${voiceName}|${spokenText}`;
     if (ttsCache.has(cacheKey)) {
       return sendAudio(ttsCache.get(cacheKey), 'edge');
     }
     try {
-      const buffer = await synthesizeEdgeVoice(cleanText, voiceName, character.prosody);
+      const buffer = await synthesizeEdgeVoice(spokenText, voiceName, character.prosody);
       if (ttsCache.size >= TTS_CACHE_MAX) ttsCache.delete(ttsCache.keys().next().value);
       ttsCache.set(cacheKey, buffer);
       return sendAudio(buffer, 'edge');
@@ -234,7 +266,7 @@ app.get('/api/tts', async (req, res) => {
     //    Indian even if the Edge service is throttled. The client pitch-shifts
     //    this fallback for male characters (see X-TTS-Engine header).
     const googleLang = ttsLang === 'en' ? 'en-IN' : ttsLang;
-    const results = await googleTTS.getAllAudioBase64(cleanText, {
+    const results = await googleTTS.getAllAudioBase64(spokenText, {
       lang: googleLang,
       slow: false,
       host: 'https://translate.google.com',
