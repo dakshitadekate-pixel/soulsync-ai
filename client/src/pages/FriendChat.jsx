@@ -325,6 +325,22 @@ export default function FriendChat({ onBack }) {
         selectedVoice = voices.find((v) => v.lang.startsWith('mr') || v.name.toLowerCase().includes('marathi'));
       }
 
+      // Priority 1b: Indian English voice on the visitor's device (en-IN)
+      if (!selectedVoice && langId === 'en') {
+        selectedVoice = voices.find((v) => {
+          const n = v.name.toLowerCase();
+          const indian = v.lang.toLowerCase().startsWith('en-in') || n.includes('heera') || n.includes('kavya') || n.includes('neerja') || n.includes('prabhat') || n.includes('ravi');
+          const genderMatch = gender === 'female'
+            ? (n.includes('heera') || n.includes('kavya') || n.includes('neerja') || n.includes('female'))
+            : (n.includes('prabhat') || n.includes('ravi') || n.includes('male'));
+          return indian && genderMatch;
+        });
+        if (selectedVoice) {
+          utterance.pitch = gender === 'female' ? 1.12 : 0.95;
+          utterance.rate = 1.05;
+        }
+      }
+
       // Priority 2: Gender match
       if (!selectedVoice) {
         if (gender === 'female') {
@@ -378,14 +394,16 @@ export default function FriendChat({ onBack }) {
     const langObj = LANGUAGES.find((l) => l.id === langId) || LANGUAGES[0];
     const ttsCode = langObj.ttsLang;
     // Speak COMPLETE sentences with zero length slice truncation!
-    const audioUrl = `${API_BASE}/api/tts?text=${encodeURIComponent(clean)}&lang=${ttsCode}&gender=${gender}`;
+    const characterVoice = gender === 'female' ? 'maya' : 'alex';
+    const audioUrl = `${API_BASE}/api/tts?text=${encodeURIComponent(clean)}&lang=${ttsCode}&gender=${gender}&voice=${characterVoice}`;
 
     try {
       // 1. Fetch real neural audio bytes directly from backend
       const res = await fetch(audioUrl);
       if (!res.ok) throw new Error(`TTS server HTTP ${res.status}`);
       let audioBuffer = await res.arrayBuffer();
-      if (gender === 'male' && res.headers.get('content-type')?.includes('mpeg')) {
+      // Real Indian male voice comes from the server now; only pitch-shift the Google fallback.
+      if (gender === 'male' && res.headers.get('x-tts-engine') === 'google-fallback') {
         try {
           audioBuffer = await pitchShiftToMaleWav(audioBuffer, 0.85);
         } catch (pitchErr) {

@@ -356,8 +356,19 @@ export default function OralExaminer({ onBack, setActiveTab }) {
       utterance.lang = 'en-IN';
       const voices = window.speechSynthesis.getVoices();
 
-      let selectedVoice = null;
-      if (gender === 'female') {
+      // Indian English voice first (en-IN), then any gender-matched voice
+      let selectedVoice = voices.find((v) => {
+        const n = v.name.toLowerCase();
+        const indian = v.lang.toLowerCase().startsWith('en-in') || n.includes('heera') || n.includes('kavya') || n.includes('neerja') || n.includes('prabhat') || n.includes('ravi');
+        const genderMatch = gender === 'female'
+          ? (n.includes('heera') || n.includes('kavya') || n.includes('neerja') || n.includes('female'))
+          : (n.includes('prabhat') || n.includes('ravi') || n.includes('male'));
+        return indian && genderMatch;
+      }) || null;
+      if (selectedVoice) {
+        utterance.pitch = gender === 'female' ? 1.12 : 0.95;
+        utterance.rate = 1.05;
+      } else if (gender === 'female') {
         selectedVoice = voices.find((v) => {
           const n = v.name.toLowerCase();
           return (n.includes('zira') || n.includes('female') || n.includes('samantha') || n.includes('kavya') || n.includes('heera') || n.includes('google')) &&
@@ -407,13 +418,15 @@ export default function OralExaminer({ onBack, setActiveTab }) {
     // Hardware Echo Prevention: Suspend mic while mentor speaks
     stopListening();
 
-    const ttsUrl = `${API_BASE}/api/tts?text=${encodeURIComponent(clean)}&lang=en&gender=${gender}`;
+    const characterVoice = gender === 'female' ? 'ananya' : 'rohan';
+    const ttsUrl = `${API_BASE}/api/tts?text=${encodeURIComponent(clean)}&lang=en&gender=${gender}&voice=${characterVoice}`;
 
     try {
       const res = await fetch(ttsUrl);
       if (!res.ok) throw new Error(`TTS server HTTP ${res.status}`);
       let audioBuffer = await res.arrayBuffer();
-      if (gender === 'male' && res.headers.get('content-type')?.includes('mpeg')) {
+      // Real Indian male voice comes from the server now; only pitch-shift the Google fallback.
+      if (gender === 'male' && res.headers.get('x-tts-engine') === 'google-fallback') {
         try {
           audioBuffer = await pitchShiftToMaleWav(audioBuffer, 0.85);
         } catch (pitchErr) {

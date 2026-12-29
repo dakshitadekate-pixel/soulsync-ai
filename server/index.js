@@ -134,9 +134,57 @@ app.get('/api/health', (req, res) => {
 });
 
 // Dedicated Audio Stream Endpoint with full CORS & Multi-chunk Support (Zero Sentence Truncation)
+//
+// Indian-accent neural voices per 3D character (Microsoft Edge Read Aloud via msedge-tts).
+// Each character gets a DISTINCT voice so Maya != Ananya and Alex != Rohan:
+//   Maya   -> Neerja Expressive (young, warm, lively Indian female)
+//   Ananya -> Swara             (calm, mature Indian female mentor)
+//   Alex   -> Prabhat           (friendly young Indian male)
+//   Rohan  -> Madhur            (deeper, serious Indian male examiner)
+//   Kabir  -> Prabhat tuned brighter/faster (distinct from Alex in group calls)
+// Hindi/Marathi modes use matching Indian-language voices for the same characters.
+const CHARACTER_VOICES = {
+  maya:   { en: 'en-IN-NeerjaExpressiveNeural', hi: 'hi-IN-SwaraNeural',  mr: 'mr-IN-AarohiNeural',  prosody: { rate: 1.03 } },
+  ananya: { en: 'hi-IN-SwaraNeural',            hi: 'hi-IN-SwaraNeural',  mr: 'mr-IN-AarohiNeural',  prosody: { rate: 0.97, pitch: '-5%' } },
+  alex:   { en: 'en-IN-PrabhatNeural',          hi: 'hi-IN-MadhurNeural', mr: 'mr-IN-ManoharNeural', prosody: { rate: 1.02 } },
+  rohan:  { en: 'hi-IN-MadhurNeural',           hi: 'hi-IN-MadhurNeural', mr: 'mr-IN-ManoharNeural', prosody: { rate: 0.96, pitch: '-5%' } },
+  kabir:  { en: 'en-IN-PrabhatNeural',          hi: 'hi-IN-MadhurNeural', mr: 'mr-IN-ManoharNeural', prosody: { rate: 1.08, pitch: '+8%' } },
+};
+
+// Small in-memory cache so repeated greetings/phrases are instant and we make
+// fewer requests to the (unofficial) Edge voice service during long calls.
+const ttsCache = new Map();
+const TTS_CACHE_MAX = 200;
+
+function escapeXml(text) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+async function synthesizeEdgeVoice(text, voiceName, prosody) {
+  const tts = new MsEdgeTTS();
+  await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  const { audioStream } = tts.toStream(escapeXml(text), prosody || {});
+  const chunks = [];
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Edge TTS timeout')), 20000);
+    audioStream.on('data', (chunk) => chunks.push(chunk));
+    audioStream.on('end', () => { clearTimeout(timer); resolve(); });
+    audioStream.on('close', () => { clearTimeout(timer); resolve(); });
+    audioStream.on('error', (err) => { clearTimeout(timer); reject(err); });
+  });
+  const buffer = Buffer.concat(chunks);
+  if (!buffer.length) throw new Error('Edge TTS returned empty audio');
+  return buffer;
+}
+
 app.get('/api/tts', async (req, res) => {
   try {
-    const { text, lang = 'en', gender = 'female' } = req.query;
+    const { text, lang = 'en', gender = 'female', voice = '' } = req.query;
     if (!text || !text.trim()) {
       return res.status(400).send('Missing text parameter');
     }
@@ -150,48 +198,51 @@ app.get('/api/tts', async (req, res) => {
       .trim() || 'Hey!';
 
     const ttsLang = lang === 'hi' ? 'hi' : (lang === 'mr' ? 'mr' : 'en');
+    const character = CHARACTER_VOICES[String(voice).toLowerCase()]
+      || (gender === 'male' ? CHARACTER_VOICES.alex : CHARACTER_VOICES.maya);
+    const voiceName = character[ttsLang] || character.en;
 
-    // Male voice: Crisp offline Windows Microsoft David Desktop WAV (Windows only; Linux/Render uses Google TTS)
-    if (gender === 'male' && ttsLang === 'en' && process.platform === 'win32') {
-      try {
-        const wavBuffer = await synthesizeWindowsMaleWav(cleanText);
-        if (wavBuffer && wavBuffer.length > 44) {
-          res.set({
-            'Content-Type': 'audio/wav',
-            'Content-Length': wavBuffer.length,
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Methods': 'GET, OPTIONS',
-            'Cache-Control': 'public, max-age=3600',
-          });
-          return res.send(wavBuffer);
-        }
-      } catch (winErr) {
-        console.warn('Windows Male TTS error:', winErr.message);
-        return res.status(500).json({ error: 'Male TTS audio generation failed' });
-      }
-      return res.status(500).json({ error: 'Male TTS audio generation returned empty audio' });
+    const sendAudio = (buffer, engine) => {
+      res.set({
+        'Content-Type': 'audio/mpeg',
+        'Content-Length': buffer.length,
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, OPTIONS',
+        'Access-Control-Expose-Headers': 'X-TTS-Engine, X-TTS-Voice',
+        'X-TTS-Engine': engine,
+        'X-TTS-Voice': voiceName,
+        'Cache-Control': 'public, max-age=3600',
+      });
+      return res.send(buffer);
+    };
+
+    // 1) Primary: distinct Indian-accent neural voice for this character.
+    const cacheKey = `${voiceName}|${cleanText}`;
+    if (ttsCache.has(cacheKey)) {
+      return sendAudio(ttsCache.get(cacheKey), 'edge');
+    }
+    try {
+      const buffer = await synthesizeEdgeVoice(cleanText, voiceName, character.prosody);
+      if (ttsCache.size >= TTS_CACHE_MAX) ttsCache.delete(ttsCache.keys().next().value);
+      ttsCache.set(cacheKey, buffer);
+      return sendAudio(buffer, 'edge');
+    } catch (edgeErr) {
+      console.warn('Edge Indian TTS failed, using Google en-IN fallback:', edgeErr.message);
     }
 
-    // Female voice (or fallback): Google TTS multi-chunk
+    // 2) Fallback: Google TTS in Indian English (en-IN), so the accent stays
+    //    Indian even if the Edge service is throttled. The client pitch-shifts
+    //    this fallback for male characters (see X-TTS-Engine header).
+    const googleLang = ttsLang === 'en' ? 'en-IN' : ttsLang;
     const results = await googleTTS.getAllAudioBase64(cleanText, {
-      lang: ttsLang,
+      lang: googleLang,
       slow: false,
       host: 'https://translate.google.com',
       timeout: 10000,
       splitPunct: '.,?!:;'
     });
-
-    const buffers = results.map((r) => Buffer.from(r.base64, 'base64'));
-    const combinedBuffer = Buffer.concat(buffers);
-
-    res.set({
-      'Content-Type': 'audio/mpeg',
-      'Content-Length': combinedBuffer.length,
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, OPTIONS',
-      'Cache-Control': 'public, max-age=3600',
-    });
-    res.send(combinedBuffer);
+    const combinedBuffer = Buffer.concat(results.map((r) => Buffer.from(r.base64, 'base64')));
+    return sendAudio(combinedBuffer, 'google-fallback');
   } catch (err) {
     console.error('TTS error:', err.message);
     res.status(500).json({ error: 'TTS audio generation failed' });

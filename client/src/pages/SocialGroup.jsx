@@ -474,7 +474,7 @@ export default function SocialGroup({ onBack, setActiveTab }) {
     setActiveCaption(`${member.name}: "${clean}"`);
     stopListening();
 
-    const ttsUrl = `${API_BASE}/api/tts?text=${encodeURIComponent(clean)}&lang=en&gender=${member.gender || 'female'}`;
+    const ttsUrl = `${API_BASE}/api/tts?text=${encodeURIComponent(clean)}&lang=en&gender=${member.gender || 'female'}&voice=${encodeURIComponent(member.id || '')}`;
 
     try {
       const res = await fetch(ttsUrl);
@@ -493,7 +493,7 @@ export default function SocialGroup({ onBack, setActiveTab }) {
           new Promise((resolve) => setTimeout(resolve, maxMs))
         ]);
       } else {
-        const blobUrl = URL.createObjectURL(new Blob([audioBuffer], { type: 'audio/wav' }));
+        const blobUrl = URL.createObjectURL(new Blob([audioBuffer], { type: 'audio/mpeg' }));
         const audio = new Audio(blobUrl);
         activeAudioRef.current = audio;
         await new Promise((resolve) => {
@@ -507,6 +507,15 @@ export default function SocialGroup({ onBack, setActiveTab }) {
         await new Promise((resolve) => {
           const u = new SpeechSynthesisUtterance(clean);
           u.lang = 'en-IN';
+          const indianVoice = window.speechSynthesis.getVoices().find((v) => {
+            const n = v.name.toLowerCase();
+            const indian = v.lang.toLowerCase().startsWith('en-in') || n.includes('heera') || n.includes('kavya') || n.includes('neerja') || n.includes('prabhat') || n.includes('ravi');
+            const genderMatch = member.gender === 'male'
+              ? (n.includes('prabhat') || n.includes('ravi') || n.includes('male'))
+              : (n.includes('heera') || n.includes('kavya') || n.includes('neerja') || n.includes('female'));
+            return indian && genderMatch;
+          });
+          if (indianVoice) u.voice = indianVoice;
           u.pitch = member.gender === 'male' ? 0.92 : 1.12;
           u.onend = resolve;
           u.onerror = resolve;
